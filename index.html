@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulation RAG - Dataflow OSINT</title>
+    <style>
+        /* === Variables et Thème Moderne (Dark/Glass) === */
+        :root {
+            --bg-color: #0f172a;
+            --panel-bg: rgba(30, 41, 59, 0.7);
+            --border-color: rgba(56, 189, 248, 0.2);
+            --accent-blue: #38bdf8;
+            --accent-purple: #818cf8;
+            --accent-green: #34d399;
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+        }
+
+        body {
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            margin: 0;
+            padding: 40px 20px;
+            display: flex;
+            justify-content: center;
+            background-image: radial-gradient(circle at 50% 0%, #1e1b4b 0%, #0f172a 70%);
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 1000px;
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            gap: 30px;
+        }
+
+        h1, h2, h3 { margin-top: 0; font-weight: 600; }
+        h1 { text-align: center; background: -webkit-linear-gradient(0deg, var(--accent-blue), var(--accent-purple)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+
+        /* === Panneaux (Glassmorphism) === */
+        .panel {
+            background: var(--panel-bg);
+            backdrop-filter: blur(10px);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 25px;
+            position: relative;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            transition: all 0.3s ease;
+        }
+
+        .panel.active {
+            border-color: var(--accent-blue);
+            box-shadow: 0 0 20px rgba(56, 189, 248, 0.15);
+        }
+
+        /* === Header & Input === */
+        .input-section { display: flex; gap: 15px; margin-top: 15px; }
+        input[type="text"] {
+            flex: 1;
+            padding: 12px 20px;
+            border: 1px solid var(--border-color);
+            background: rgba(15, 23, 42, 0.6);
+            color: var(--text-main);
+            border-radius: 8px;
+            font-size: 16px;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+        input[type="text"]:focus { border-color: var(--accent-blue); }
+
+        button {
+            background: linear-gradient(135deg, var(--accent-blue), var(--accent-purple));
+            color: white;
+            border: none;
+            padding: 12px 25px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: 600;
+            transition: transform 0.2s, opacity 0.2s;
+        }
+        button:hover { transform: translateY(-2px); }
+        button:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+        /* === Architecture RAG (Grille 2 colonnes) === */
+        .rag-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 30px;
+            position: relative;
+        }
+
+        /* === Base de Connaissances (Chunks) === */
+        .db-container { display: flex; flex-direction: column; gap: 10px; }
+        .chunk {
+            background: rgba(15, 23, 42, 0.8);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            padding: 15px;
+            border-radius: 8px;
+            font-size: 13px;
+            color: var(--text-muted);
+            transition: all 0.4s ease;
+            position: relative;
+            overflow: hidden;
+        }
+        
+        /* Effet de scan */
+        .chunk.scanning::before {
+            content: '';
+            position: absolute;
+            top: 0; left: -100%; width: 50%; height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(56, 189, 248, 0.2), transparent);
+            animation: scan 1s linear infinite;
+        }
+
+        .chunk.retrieved {
+            background: rgba(52, 211, 153, 0.1);
+            border-color: var(--accent-green);
+            color: var(--text-main);
+            transform: scale(1.02);
+            box-shadow: 0 0 15px rgba(52, 211, 153, 0.2);
+        }
+
+        @keyframes scan { 100% { left: 200%; } }
+
+        /* === Terminaux (Console) === */
+        .terminal {
+            background: #000;
+            border-radius: 8px;
+            padding: 15px;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 14px;
+            min-height: 120px;
+            border: 1px solid #333;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            position: relative;
+        }
+        .terminal-header {
+            font-size: 11px;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 10px;
+            border-bottom: 1px solid #333;
+            padding-bottom: 5px;
+        }
+        .prompt-text { color: var(--accent-purple); }
+        .context-text { color: var(--accent-green); }
+        .generation-text { color: var(--text-main); }
+
+        /* === Animations de flux de données (Dataflow) === */
+        .data-stream {
+            position: absolute;
+            background: var(--accent-blue);
+            box-shadow: 0 0 10px var(--accent-blue), 0 0 20px var(--accent-blue);
+            border-radius: 50%;
+            width: 8px;
+            height: 8px;
+            opacity: 0;
+            z-index: 10;
+        }
+
+        @keyframes flowRight {
+            0% { transform: translateX(0); opacity: 1; }
+            80% { opacity: 1; }
+            100% { transform: translateX(100px); opacity: 0; } /* Ajusté dynamiquement via JS */
+        }
+        @keyframes flowDown {
+            0% { transform: translateY(0); opacity: 1; }
+            80% { opacity: 1; }
+            100% { transform: translateY(100px); opacity: 0; }
+        }
+
+        /* Lignes de connexion statiques */
+        .connection-line {
+            position: absolute;
+            background: rgba(255, 255, 255, 0.1);
+            z-index: 0;
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 3px 8px;
+            border-radius: 12px;
+            font-size: 11px;
+            background: rgba(255,255,255,0.1);
+            margin-bottom: 8px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Pipeline RAG : Architecture & Dataflow</h1>
+    
+    <div class="panel" id="panel-query">
+        <h2>1. Requête Analyste</h2>
+        <div class="input-section">
+            <input type="text" id="userQuery" value="Quels outils gratuits utiliser pour analyser les métadonnées d'une image ?" placeholder="Entrez votre requête OSINT...">
+            <button id="simBtn" onclick="runSimulation()">Exécuter la requête</button>
+        </div>
+    </div>
+
+    <div class="rag-grid">
+        
+        <div class="panel" id="panel-db">
+            <h2>2. Base Vectorielle (Corpus)</h2>
+            <p style="font-size: 13px; color: var(--text-muted);">Recherche de similarité sémantique (Embeddings)</p>
+            <div class="db-container" id="kbContainer">
+                </div>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 30px;">
+            
+            <div class="panel" id="panel-prompt">
+                <h2>3. Augmentation (Prompt Engineering)</h2>
+                <div class="terminal">
+                    <div class="terminal-header">Prompt Assemblé par le système</div>
+                    <div id="assembled-prompt">En attente des données...</div>
+                </div>
+            </div>
+
+            <div class="panel" id="panel-llm">
+                <h2>4. Génération LLM</h2>
+                <div class="terminal">
+                    <div class="terminal-header">Réponse Générée</div>
+                    <div id="llm-response" class="generation-text">...</div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+<script>
+    // === BASE DE DONNÉES SIMULÉE (Focus OSINT / Investigation) ===
+    const knowledgeBase = [
+        { id: 1, text: "L'analyse des métadonnées EXIF d'une photographie originale peut révéler le modèle de l'appareil, les coordonnées GPS et la date exacte de la prise de vue. Des outils open source comme ExifTool sont standards pour cela.", keywords: ["métadonnées", "exif", "photographie", "gps", "image"] },
+        { id: 2, text: "Le projet ba7ath vise à centraliser et documenter les méthodologies OSINT, en mettant l'accent sur les outils gratuits pour les journalistes arabophones.", keywords: ["ba7ath", "journalistes", "osint", "gratuits"] },
+        { id: 3, text: "Sherlock est un script Python très utilisé en OSINT pour rechercher un nom d'utilisateur (username) spécifique à travers des centaines de réseaux sociaux simultanément.", keywords: ["sherlock", "python", "réseaux sociaux", "nom d'utilisateur"] },
+        { id: 4, text: "La recherche inversée d'images via des moteurs comme Yandex, Google Images ou TinEye est la première étape pour vérifier si une image a déjà été publiée dans un autre contexte par le passé.", keywords: ["recherche inversée", "image", "yandex", "vérifier"] },
+        { id: 5, text: "Une requête WHOIS permet d'interroger les registres publics pour identifier la date de création d'un nom de domaine et, s'ils ne sont pas protégés, les contacts de l'entité qui l'a enregistré.", keywords: ["whois", "domaine", "registres", "site"] }
+    ];
+
+    // === INITIALISATION ===
+    function init() {
+        const container = document.getElementById('kbContainer');
+        knowledgeBase.forEach(chunk => {
+            const div = document.createElement('div');
+            div.className = 'chunk';
+            div.id = `chunk-${chunk.id}`;
+            div.innerHTML = `<span class="badge">Doc_ID: 0x0${chunk.id}</span><br/>${chunk.text}`;
+            container.appendChild(div);
+        });
+    }
+
+    // === MOTEUR DE SIMULATION ===
+    async function runSimulation() {
+        const query = document.getElementById('userQuery').value.toLowerCase();
+        const btn = document.getElementById('simBtn');
+        if (!query) return;
+
+        // Reset
+        btn.disabled = true;
+        btn.innerText = "Traitement en cours...";
+        resetUI();
+
+        // 1. Highlight Query Panel
+        document.getElementById('panel-query').classList.add('active');
+        await sleep(600);
+
+        // 2. Animation Scanner dans la DB (Retrieval)
+        document.getElementById('panel-db').classList.add('active');
+        const chunks = document.querySelectorAll('.chunk');
+        chunks.forEach(c => c.classList.add('scanning'));
+        
+        await sleep(1500); // Temps de scan simulé
+        chunks.forEach(c => c.classList.remove('scanning'));
+
+        // Identification des documents pertinents
+        const retrievedDocs = knowledgeBase.filter(chunk => 
+            chunk.keywords.some(kw => query.includes(kw))
+        );
+
+        // Si rien n'est trouvé, on prend le premier par défaut pour la démo
+        const finalDocs = retrievedDocs.length > 0 ? retrievedDocs : [knowledgeBase[0]];
+
+        // Surligner les résultats
+        finalDocs.forEach(doc => {
+            document.getElementById(`chunk-${doc.id}`).classList.add('retrieved');
+        });
+
+        await sleep(800);
+
+        // 3. Construction du Prompt Augmenté
+        document.getElementById('panel-prompt').classList.add('active');
+        const contextStr = finalDocs.map(d => `[Doc_ID: 0x0${d.id}]\n${d.text}`).join('\n\n');
+        
+        const promptContainer = document.getElementById('assembled-prompt');
+        promptContainer.innerHTML = `
+<span style="color:#64748b;">// INSTRUCTIONS SYSTÈME</span>
+<span style="color:#f8fafc;">Tu es un assistant spécialisé en investigation numérique. Utilise les faits ci-dessous pour répondre.</span>
+
+<span style="color:#64748b;">// CONTEXTE RÉCUPÉRÉ (RAG)</span>
+<span class="context-text">${contextStr}</span>
+
+<span style="color:#64748b;">// REQUÊTE UTILISATEUR</span>
+<span class="prompt-text">"${document.getElementById('userQuery').value}"</span>
+        `;
+
+        await sleep(1500);
+
+        // 4. Génération LLM
+        document.getElementById('panel-prompt').classList.remove('active');
+        document.getElementById('panel-llm').classList.add('active');
+        
+        const responseText = generateResponse(query, finalDocs);
+        await typeWriter('llm-response', responseText);
+
+        // Fin
+        btn.disabled = false;
+        btn.innerText = "Exécuter la requête";
+        document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    }
+
+    // === UTILITAIRES ===
+    function sleep(ms) {
+        return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    function resetUI() {
+        document.querySelectorAll('.chunk').forEach(c => {
+            c.classList.remove('scanning', 'retrieved');
+        });
+        document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+        document.getElementById('assembled-prompt').innerHTML = "En attente des données...";
+        document.getElementById('llm-response').innerHTML = "";
+    }
+
+    async function typeWriter(elementId, text, speed = 15) {
+        const el = document.getElementById(elementId);
+        el.innerHTML = "";
+        for (let i = 0; i < text.length; i++) {
+            el.innerHTML += text.charAt(i);
+            // Scroll automatique en bas du terminal
+            el.parentElement.scrollTop = el.parentElement.scrollHeight;
+            await sleep(speed);
+        }
+    }
+
+    // Faux LLM pour structurer la réponse basée sur le contexte injecté
+    function generateResponse(query, docs) {
+        let intro = "D'après les données récupérées dans ma base documentaire :\n\n";
+        let body = docs.map(d => `- ${d.text}`).join('\n');
+        let conclusion = "\n\nAssurez-vous de toujours vérifier les aspects éthiques et légaux avant d'utiliser ces méthodologies de collecte de données.";
+        
+        if(query.includes("image") || query.includes("photo")) {
+            intro = "Pour analyser une image, les informations de contexte recommandent les approches suivantes :\n\n";
+        } else if (query.includes("ba7ath")) {
+            intro = "Concernant le projet ba7ath :\n\n";
+        }
+        
+        return intro + body + conclusion;
+    }
+
+    // Démarrage
+    window.onload = init;
+</script>
+
+</body>
+</html>
